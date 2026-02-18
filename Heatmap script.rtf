@@ -1,0 +1,115 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2867
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 # ============================================================\
+# Hnpm20 vs basal \'97 Top Up/Down DE genes heatmaps (DESeq2 results-only)\
+# Outputs:\
+#  - top_upregulated_Hnpm20_vs_basal.csv\
+#  - top_downregulated_Hnpm20_vs_basal.csv\
+#  - Hnpm20_top_up_heatmap.png\
+#  - Hnpm20_top_down_heatmap.png\
+# ============================================================\
+\
+# ---- 0) Housekeeping ----\
+rm(list = ls())\
+graphics.off()\
+\
+# ---- 1) Packages ----\
+pkgs <- c("readr", "dplyr", "tibble", "pheatmap")\
+to_install <- pkgs[!pkgs %in% rownames(installed.packages())]\
+if (length(to_install) > 0) install.packages(to_install)\
+\
+library(readr)\
+library(dplyr)\
+library(tibble)\
+library(pheatmap)\
+\
+# ---- 2) Inputs ----\
+infile <- "DESeq2_Hnpm20_vs_basal.csv"\
+stopifnot(file.exists(infile))\
+\
+# ---- 3) Load results table ----\
+res <- read_csv(infile, show_col_types = FALSE)\
+\
+# choose gene column robustly (otherwise use first column)\
+gene_col <- intersect(names(res), c("gene", "Gene", "symbol", "Symbol", "gene_id", "GeneID"))\
+if (length(gene_col) == 0) gene_col <- names(res)[1]\
+gene_col <- gene_col[1]\
+\
+# sanity check required columns\
+req_cols <- c("log2FoldChange", "padj")\
+missing <- setdiff(req_cols, names(res))\
+if (length(missing) > 0) \{\
+  stop("Missing required columns: ", paste(missing, collapse = ", "))\
+\}\
+\
+# ---- 4) Clean + select top up/down ----\
+res2 <- res %>%\
+  rename(gene = all_of(gene_col)) %>%\
+  filter(!is.na(log2FoldChange), !is.na(padj)) %>%\
+  distinct(gene, .keep_all = TRUE)\
+\
+N <- 30          # top N up and down\
+CAP <- 3         # cap log2FC for nicer color scaling in heatmap\
+\
+top_up <- res2 %>%\
+  filter(log2FoldChange > 0) %>%\
+  arrange(padj, desc(log2FoldChange)) %>%\
+  slice_head(n = N)\
+\
+top_down <- res2 %>%\
+  filter(log2FoldChange < 0) %>%\
+  arrange(padj, log2FoldChange) %>%\
+  slice_head(n = N)\
+\
+message("Selected: ", nrow(top_up), " up and ", nrow(top_down), " down genes.")\
+\
+# ---- 5) Save gene lists ----\
+write.csv(top_up,   "top_upregulated_Hnpm20_vs_basal.csv", row.names = FALSE)\
+write.csv(top_down, "top_downregulated_Hnpm20_vs_basal.csv", row.names = FALSE)\
+\
+# ---- 6) Build matrices for heatmaps (results-only: log2FoldChange) ----\
+make_mat <- function(df, cap = 3) \{\
+  m <- df %>%\
+    select(gene, log2FoldChange) %>%\
+    column_to_rownames("gene") %>%\
+    as.matrix()\
+\
+  m[m >  cap] <-  cap\
+  m[m < -cap] <- -cap\
+  m\
+\}\
+\
+mat_up   <- make_mat(top_up, cap = CAP)\
+mat_down <- make_mat(top_down, cap = CAP)\
+\
+# ---- 7) Plot in RStudio ----\
+pheatmap(mat_up,\
+         cluster_rows = TRUE, cluster_cols = FALSE, border_color = NA,\
+         main = paste0("Top ", N, " Upregulated (Hnpm20 vs basal)"))\
+\
+pheatmap(mat_down,\
+         cluster_rows = TRUE, cluster_cols = FALSE, border_color = NA,\
+         main = paste0("Top ", N, " Downregulated (Hnpm20 vs basal)"))\
+\
+# ---- 8) Export heatmaps as PNG (macOS-friendly; no XQuartz needed) ----\
+png("Hnpm20_top_up_heatmap.png", type = "quartz", width = 2000, height = 3000, res = 300)\
+pheatmap(mat_up,\
+         cluster_rows = TRUE, cluster_cols = FALSE, border_color = NA,\
+         main = paste0("Top ", N, " Upregulated (Hnpm20 vs basal)"))\
+dev.off()\
+\
+png("Hnpm20_top_down_heatmap.png", type = "quartz", width = 2000, height = 3000, res = 300)\
+pheatmap(mat_down,\
+         cluster_rows = TRUE, cluster_cols = FALSE, border_color = NA,\
+         main = paste0("Top ", N, " Downregulated (Hnpm20 vs basal)"))\
+dev.off()\
+\
+# ---- 9) Final check ----\
+message("Wrote files in: ", getwd())\
+print(list.files(pattern = "Hnpm20_top_.*heatmap\\\\.png|top_.*Hnpm20.*\\\\.csv", ignore.case = TRUE))\
+}
